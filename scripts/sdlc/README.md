@@ -2,8 +2,7 @@
 
 This is a checked, derived copy of the one canonical checker maintained in the private `X1pheR/hypershell-infrastructure` repository, not a second checker implementation.
 
-- Canonical source: `0c26d43d47c14d0a1d0da1be4b61d43f9ff71707`
-- Private merge: `6f5a51eafdcc9df4039a79f3c2920845661f7cd8`
+- Canonical source: `57e9d5cd8638e59800f5b0ddbcf771591186a62f`
 - License: MIT, included in the script
 - Runtime: Python 3.12+ and Git, no pip dependencies for the public mode
 

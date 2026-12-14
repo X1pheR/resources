@@ -255,13 +255,18 @@ def _downstream_findings(path: Path, root: Path, upstream: str, *, allow_diverge
     findings: list[Finding] = []
     today = date.today()
     seen: set[str] = set()
+    upstream_rows = {
+        row.get("id"): row for row in register["patches"]
+        if isinstance(row, dict) and row.get("kind") == "upstream"
+        and isinstance(row.get("id"), str)
+    }
     for row in register["patches"]:
         if not isinstance(row, dict):
             findings.append(Finding("downstream.patch_record_invalid", subject, "Patch must be an object."))
             continue
         pid, kind = row.get("id"), row.get("kind")
         if (not isinstance(pid, str) or not re.fullmatch(r"[A-Z][A-Z0-9]*-[PD][0-9]{2,}", pid)
-            or pid in seen or kind not in ("upstream", "divergence")
+            or pid in seen or kind not in ("upstream", "divergence", "distribution")
             or not isinstance(row.get("scope"), str) or not row["scope"].strip()
             or not isinstance(row.get("local_commits"), list) or not row["local_commits"]
             or not all(isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{7,40}", commit) for commit in row["local_commits"])):
@@ -276,6 +281,32 @@ def _downstream_findings(path: Path, root: Path, upstream: str, *, allow_diverge
                 findings.append(Finding("downstream.patch_unlinked", f"{subject}:{pid}", "Retained generic patch lacks an upstream repository issue and linked pull request URL."))
             elif row.get("pr_state") not in ("open", "draft", "merged", "released"):
                 findings.append(Finding("downstream.pr_inactive", f"{subject}:{pid}", "Upstream PR is closed-unmerged, rejected, or has no explicitly verified current lifecycle state."))
+        elif kind == "distribution":
+            # Release identity is not a new product capability. It is temporary only
+            # while a genuine, linked upstream-bound source patch still needs our image.
+            deps = row.get("depends_on")
+            valid_shape = (
+                row.get("temporary") is True
+                and isinstance(deps, list) and bool(deps)
+                and all(isinstance(dep, str) for dep in deps)
+                and len(set(deps)) == len(deps)
+                and isinstance(row.get("exit_when"), str)
+                and bool(row["exit_when"].strip())
+                and not any(row.get(k) for k in ("issue", "pr", "adr", "approval_ref"))
+            )
+            linked = [upstream_rows.get(dep) for dep in deps] if valid_shape else []
+            if not valid_shape or any(
+                not patch
+                or not _upstream_link(patch.get("issue"), upstream, "issues")
+                or not _upstream_link(patch.get("pr"), upstream, "pull")
+                or patch.get("pr_state") not in ("open", "draft", "merged", "released")
+                for patch in linked
+            ):
+                findings.append(Finding("downstream.distribution_invalid", f"{subject}:{pid}",
+                    "Temporary distribution must name linked upstream patches, a concrete exit condition, and no unrelated product divergence."))
+            elif not any(patch["pr_state"] != "released" for patch in linked):
+                findings.append(Finding("downstream.distribution_unneeded", f"{subject}:{pid}",
+                    "All linked upstream fixes are released; evaluate verified official artifact migration and downstream retirement."))
         elif not allow_divergence or not _divergence_approved(row, root, today):
             findings.append(Finding("downstream.divergence_unapproved", f"{subject}:{pid}", "Divergence lacks a current scope-matching accepted product ADR and explicit operator approval reference."))
     return findings
